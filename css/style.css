@@ -588,3 +588,7 @@
 .featured-fallback strong{position:relative;font:800 20px/1.25 Manrope,sans-serif;max-width:80%}
 .featured-fallback span{position:relative;font-size:11px;color:#c9d6f0}
 .featured-label{z-index:2}
+/* Badge « Nouveau » */
+.tag-new{background:#fff0d7;color:#9b6200;border:1px solid #f2d69b}
+/* Menus de tri et de filtre de la page Actualités */
+.toolbar-filters{display:flex;gap:10px;flex-wrap:wrap}

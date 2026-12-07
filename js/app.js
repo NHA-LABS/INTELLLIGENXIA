@@ -8,6 +8,7 @@ let articlesLoadError = "";
 let featuredArticles = [];
 let featuredIndex = 0;
 let featuredCarouselTimer = null;
+let listingSort = "publication"; // tri de la page Actualités
 /* =====================================================================
    VOTES DE PERTINENCE — à coller dans js/app.js
    EMPLACEMENT : en haut du fichier, JUSTE APRÈS la ligne
@@ -297,6 +298,11 @@ function priorityScore(a){if(!a.priorityFactors)return null;const weights=[.25,.
 function priorityLabel(score){return score>=4.5?"Critique":score>=4?"Élevé":score>=3?"Modéré":score>=2?"Faible":"Très faible"}
 function scoreTag(a){const score=priorityScore(a);return score===null?"":`<span class="tag priority-score-tag">${score.toFixed(1).replace(".",",")}/5 · ${priorityLabel(score).toUpperCase()}</span>`}
 function pageHeader(kicker,title,subtitle){return `<div class="eyebrow">${kicker}</div><h1 class="page-title">${title}</h1><p class="page-subtitle">${subtitle}</p><div class="title-underline"></div>`}
+// Article collecté depuis moins de 48 heures ?
+function isNewArticle(a) {
+    const time = new Date(a.collectDate || a.createdAt || 0).getTime();
+    return time > 0 && Date.now() - time < 48 * 60 * 60 * 1000;
+}
 function articleCard(a) {
     return `
     <article class="article-row">
@@ -306,6 +312,7 @@ function articleCard(a) {
             <div class="article-meta">
                 <span class="tag tag-blue">${escapeHtml(a.category || "Catégorie non renseignée")}</span>
                 <span>${escapeHtml(a.date || "Date non renseignée")}</span>
+                ${isNewArticle(a) ? '<span class="tag tag-new">NOUVEAU</span>' : ''}
                 ${a.priority ? '<span class="tag tag-green">PRIORITAIRE</span>' : ''}
             </div>
 
@@ -469,11 +476,10 @@ function listing(priorityOnly = false) {
     : [...articles];
 
   // Afficher les articles les plus récemment collectés en premier
-  list.sort((a, b) => {
-  const dateA = new Date(a.collectDate || a.rawDate || 0).getTime();
-  const dateB = new Date(b.collectDate || b.rawDate || 0).getTime();
-  return dateB - dateA;
-});
+  // Afficher les articles les plus récemment publiés en premier
+    const collectTime = a => new Date(a.collectDate || a.createdAt || 0).getTime() || 0;
+  if (listingSort === "collecte") list.sort((a, b) => collectTime(b) - collectTime(a));
+  else list.sort((a, b) => articleTime(b) - articleTime(a));
 
   const categories = [...new Set(
     articles.map(a => a.subcategory || a.category).filter(Boolean)
@@ -492,12 +498,18 @@ function listing(priorityOnly = false) {
       ? "Les informations identifiées comme prioritaires pour le Groupe et ses filiales."
       : "Retrouvez les informations collectées et analysées par INTELLIGENXIA."
   )}
-  <div class="toolbar">
+    <div class="toolbar">
     <span class="page-subtitle">${status}</span>
-    <select class="filter-select" id="categoryFilter">
-      <option value="">Toutes les sous-catégories</option>
-      ${categories.map(c => `<option>${escapeHtml(c)}</option>`).join("")}
-    </select>
+    <div class="toolbar-filters">
+      <select class="filter-select" id="listingSort" aria-label="Trier les articles">
+        <option value="publication" ${listingSort === "publication" ? "selected" : ""}>Plus récemment publiés</option>
+        <option value="collecte" ${listingSort === "collecte" ? "selected" : ""}>Plus récemment collectés</option>
+      </select>
+      <select class="filter-select" id="categoryFilter">
+        <option value="">Toutes les sous-catégories</option>
+        ${categories.map(c => `<option>${escapeHtml(c)}</option>`).join("")}
+      </select>
+    </div>
   </div>
   <div class="article-list" id="articleList">
     ${list.length
@@ -1937,6 +1949,7 @@ async function loadArticlesFromSharePoint(silent = false) {
                 date,
                 rawDate: f.Date_Publication || "",
                 collectDate: f.Date_Collecte || "",
+                createdAt: item.createdDateTime || "",
                 family: f.Famille_Veille || "",
 subcategory: f.AjouterCategorie || "",
 category: f.AjouterCategorie || "",
@@ -2106,6 +2119,14 @@ if (page === "Accueil") {
  document.querySelectorAll("[data-open-article]").forEach(b=>b.addEventListener("click",()=>{const a=articles.find(x=>x.id===b.dataset.openArticle);if(a)openArticle(a.id)}));
  const search=document.getElementById("homeSearch");if(search)search.addEventListener("input",()=>{const q=search.value.toLowerCase();document.querySelectorAll(".news-card").forEach(c=>c.hidden=!c.innerText.toLowerCase().includes(q))});
  const filter=document.getElementById("categoryFilter");if(filter)filter.addEventListener("change",()=>{document.querySelectorAll(".article-row").forEach(row=>row.hidden=!!filter.value&&!row.innerText.includes(filter.value))});
+  const sortSelect = document.getElementById("listingSort");
+ if (sortSelect) sortSelect.addEventListener("change", () => {
+     listingSort = sortSelect.value;
+     const category = document.getElementById("categoryFilter")?.value || "";
+     render(window.currentPage);
+     const f = document.getElementById("categoryFilter");
+     if (f && category) { f.value = category; f.dispatchEvent(new Event("change")); }
+ });
  document.querySelectorAll(".prompt-chip").forEach(b=>b.addEventListener("click",()=>{document.getElementById("chatInput").value=b.textContent}));
  const form=document.getElementById("chatForm");if(form)form.addEventListener("submit",e=>{e.preventDefault();const input=document.getElementById("chatInput");if(!input.value.trim())return;document.getElementById("chatMessages").innerHTML+=`<div class="bubble user-bubble" style="margin:14px 0 0 auto;background:#fff8e8;border-color:#f1dfb5">${escapeHtml(input.value)}</div><p class="chat-hint">Cette démonstration n'est pas encore reliée à l'agent IA. Son intégration sera faite dans une prochaine étape.</p>`;input.value=""});
  
