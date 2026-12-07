@@ -454,10 +454,18 @@ async function uploadDocumentToSharePoint(file) {
 
     const driveId = CONFIG.sharepoint.documentsDriveId;
 
-    const tokenResult = await msalInstance.acquireTokenSilent({
-        scopes: ["Sites.ReadWrite.All"],
-        account
-    });
+    const tokenRequest = { scopes: ["Sites.ReadWrite.All"], account };
+    let tokenResult;
+    try {
+        tokenResult = await msalInstance.acquireTokenSilent(tokenRequest);
+    } catch (error) {
+        const text = `${error?.name} ${error?.errorCode} ${error?.message}`;
+        if (/InteractionRequired|AADSTS65001|consent_required|interaction_required|invalid_grant/i.test(text)) {
+            await msalInstance.acquireTokenRedirect(tokenRequest);
+            return new Promise(() => {}); // la page part vers Microsoft
+        }
+        throw error;
+    }
 
     const endpoint =
         `https://graph.microsoft.com/v1.0/drives/${driveId}/root:/${encodeURIComponent(file.name)}:/content`;
