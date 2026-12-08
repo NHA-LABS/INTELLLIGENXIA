@@ -1,0 +1,40 @@
+name: Compilation INTELLIGENXIA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Installer les dépendances
+        run: npm ci --include=dev
+      - name: Tester
+        run: node --test
+      - name: Compiler et vérifier les pages
+        run: |
+          npm run build
+          test -s dist/index.html
+          test -s dist/redirect.html
+      - name: Conserver les fichiers compilés
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: intelligenxia-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
