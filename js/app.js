@@ -1621,7 +1621,7 @@ async function docAnalyze() {
             .replace(/\n/g, "<br>")}</div>`;
     } catch (error) {
         console.error("Erreur d'analyse :", error);
-        result.innerHTML = `<p class="doc-muted">L’analyse n’a pas pu aboutir. Réessayez dans quelques instants.</p>`;
+        result.innerHTML = `<p class="doc-muted">${escapeHtml(error.userMessage || "L’analyse n’a pas pu aboutir. Réessayez dans quelques instants.")}</p>`;
     } finally {
         button.disabled = !selectedDocument;
         button.textContent = "Analyser avec ZURI";

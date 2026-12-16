@@ -17,3 +17,4 @@ try {
 } finally {
     clearTimeout(watchdog);
 }
+import "./document-analysis.js"
