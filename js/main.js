@@ -10,6 +10,7 @@ try {
     const { initAuth } = await import("./auth.js");
     await initAuth();
     import("./copilot.js").catch(error => console.error("Chargement Copilot impossible.", error));
+    import("./document-analysis.js").catch(error => console.error("Chargement de l'analyse documentaire impossible.", error));
 } catch (error) {
     console.error("Démarrage de l'application impossible.", error);
     document.getElementById("loginStatus").textContent = "Impossible de démarrer la connexion. Actualisez la page. Si le problème persiste, consultez la console du navigateur (F12).";
@@ -17,4 +18,3 @@ try {
 } finally {
     clearTimeout(watchdog);
 }
-import "./document-analysis.js"
