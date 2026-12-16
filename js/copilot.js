@@ -24,13 +24,19 @@ async function getCopilotToken() {
     }
 
     const scope = ScopeHelper.getScopeFromSettings(copilotSettings);
+    const request = { scopes: [scope], account };
 
-    const result = await window.msalInstance.acquireTokenSilent({
-        scopes: [scope],
-        account
-    });
-
-    return result.accessToken;
+    try {
+        const result = await window.msalInstance.acquireTokenSilent(request);
+        return result.accessToken;
+    } catch (error) {
+        const text = `${error?.name} ${error?.errorCode} ${error?.message}`;
+        if (/InteractionRequired|AADSTS65001|consent_required|interaction_required/i.test(text)) {
+            await window.msalInstance.acquireTokenRedirect(request);
+            return new Promise(() => {}); // la page part vers Microsoft
+        }
+        throw error;
+    }
 }
 
 // Initialisation du client et démarrage de la conversation
