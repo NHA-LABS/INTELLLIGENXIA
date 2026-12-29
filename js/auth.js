@@ -236,7 +236,7 @@ if (logoutButton) {
 
 // Actualités SharePoint : cache local, puis synchronisation des seules nouveautés
 // (voir articles-cache.js).
-window.fetchSharePointArticles = createArticlesLoader({
+const loadAllArticles = createArticlesLoader({
     siteId: CONFIG.sharepoint.siteId,
     listId: CONFIG.sharepoint.articlesListId,
     getAccountId: () => getCurrentUser()?.homeAccountId ?? null,
@@ -247,6 +247,20 @@ window.fetchSharePointArticles = createArticlesLoader({
         })).accessToken,
     onUpdate: () => window.loadArticlesFromSharePoint?.(true)
 });
+
+// Le site n'affiche que les articles publiés dans les derniers mois.
+// Sans date de publication, la date d'ajout dans SharePoint est utilisée.
+const ARTICLES_MAX_AGE_MONTHS = 3;
+
+function isRecentArticle(item) {
+    const limit = new Date();
+    limit.setHours(0, 0, 0, 0);
+    limit.setMonth(limit.getMonth() - ARTICLES_MAX_AGE_MONTHS);
+    return new Date(item.fields?.Date_Publication || item.createdDateTime) >= limit;
+}
+
+window.fetchSharePointArticles = async () =>
+    (await loadAllArticles()).filter(isRecentArticle);
 
 /* =====================================================================
    ENREGISTREMENT DES VISITES — js/auth.js
