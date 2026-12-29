@@ -1,3 +1,4 @@
+import { createArticlesLoader, clearArticlesCache } from './articles-cache.js';
 import { CONFIG } from "./config.js";
 import { PublicClientApplication } from "@azure/msal-browser";
 
@@ -76,15 +77,17 @@ async function initAuth() {
         }
 
         updateUserProfile();
-        // Enregistrer une visite après l'identification du collaborateur
-if (window.registerVisit) {
+        // Enregistrer une visite après l'identification du collaborateur,
+        // sans retarder l'affichage des articles
+const visitRecorded = (async () => {
+    if (!window.registerVisit) return;
     try {
         await window.registerVisit();
         console.log("Visite : traitement terminé");
     } catch (error) {
         console.error("Erreur registerVisit :", error);
     }
-}
+})();
 
 if (window.loadArticlesFromSharePoint) {
     try {
@@ -95,6 +98,7 @@ if (window.loadArticlesFromSharePoint) {
     }
 }
 
+await visitRecorded; // les compteurs doivent inclure la visite en cours
 if (window.updateVisitCounters) {
     try {
         await window.updateVisitCounters();
@@ -202,6 +206,7 @@ async function logoutMicrosoft() {
     }
 
     try {
+        await clearArticlesCache().catch(console.warn);
         await msalInstance.logoutRedirect({
             account,
             postLogoutRedirectUri: CONFIG.logoutUri
@@ -229,32 +234,19 @@ if (logoutButton) {
 }
 
 
-// Récupère toutes les actualités de la liste SharePoint, en suivant la pagination Graph.
-async function fetchSharePointArticles() {
-    const account = getCurrentUser();
-    if (!account) throw new Error("Connectez-vous avec votre compte Microsoft NSIA.");
-
-    const siteId = CONFIG.sharepoint.siteId;
-    const listId = CONFIG.sharepoint.articlesListId;
-    const tokenResult = await msalInstance.acquireTokenSilent({ scopes: ["Sites.Read.All"], account });
-    let nextUrl = `https://graph.microsoft.com/v1.0/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=100`;
-    const allItems = [];
-
-    while (nextUrl) {
-        const response = await fetch(nextUrl, {
-            headers: { Authorization: `Bearer ${tokenResult.accessToken}`, Accept: "application/json" }
-        });
-        if (!response.ok) {
-            const details = await response.text();
-            throw new Error(`Lecture SharePoint impossible (${response.status}). ${details.slice(0, 500)}`);
-        }
-        const data = await response.json();
-        allItems.push(...(data.value || []));
-        nextUrl = data["@odata.nextLink"] || null;
-    }
-    return allItems;
-}
-window.fetchSharePointArticles = fetchSharePointArticles;
+// Actualités SharePoint : cache local, puis synchronisation des seules nouveautés
+// (voir articles-cache.js).
+window.fetchSharePointArticles = createArticlesLoader({
+    siteId: CONFIG.sharepoint.siteId,
+    listId: CONFIG.sharepoint.articlesListId,
+    getAccountId: () => getCurrentUser()?.homeAccountId ?? null,
+    getToken: async () =>
+        (await msalInstance.acquireTokenSilent({
+            scopes: ["Sites.Read.All"],
+            account: getCurrentUser()
+        })).accessToken,
+    onUpdate: () => window.loadArticlesFromSharePoint?.(true)
+});
 
 /* =====================================================================
    ENREGISTREMENT DES VISITES — js/auth.js
@@ -692,4 +684,3 @@ async function fetchSharePointImage(imageUrl) {
 window.fetchSharePointImage = fetchSharePointImage;
 /* ===================== FIN DU BLOC IMAGES (auth.js) ===================== */
 export { initAuth };
-
