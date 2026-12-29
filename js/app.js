@@ -2203,8 +2203,8 @@ setInterval(() => {
     if (document.visibilityState === "visible") {
         loadArticlesFromSharePoint(true);
     }
-}, 30000);
-// Actualisation automatique des articles SharePoint toutes les 30 secondes
+}, 300000);
+// Actualisation automatique des articles SharePoint toutes les 5 minutes
 
 // Affichage initial du portail
 render("Accueil");
