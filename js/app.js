@@ -8,7 +8,6 @@ let articlesLoadError = "";
 let featuredArticles = [];
 let featuredIndex = 0;
 let featuredCarouselTimer = null;
-let listingSort = "publication"; // tri de la page Actualités
 /* =====================================================================
    VOTES DE PERTINENCE — à coller dans js/app.js
    EMPLACEMENT : en haut du fichier, JUSTE APRÈS la ligne
@@ -241,14 +240,50 @@ async function setFeaturedImage(article) {
     }
 }
 /* ================ FIN DU BLOC IMAGE « À LA UNE » (app.js) ================ */
+/* ---------- Ordre d'affichage : date de COLLECTE ----------
+   Un article publié le 27 mais collecté le 30 apparaît en tête le 30.
+   Priorité : Date_Collecte, puis date d'ajout SharePoint, puis Date_Publication.
+   Une date vide ou invalide passe à la suivante. */
+function validTime(value) {
+    if (!value) return 0;
+    const time = new Date(value).getTime();
+    return Number.isFinite(time) ? time : 0;
+}
+
+function articleTime(a) {
+    return validTime(a?.collectDate) || validTime(a?.createdAt) || validTime(a?.rawDate);
+}
+
+// Date_Collecte ne contient que le jour : on compare au jour près.
+function articleDay(a) {
+    const time = articleTime(a);
+    return time ? new Date(time).setHours(0, 0, 0, 0) : 0;
+}
+
+// Tri commun, du plus récent au plus ancien.
+// À jour égal : date d'ajout SharePoint (createdAt) décroissante, puis id décroissant.
+function compareByCollectDesc(a, b) {
+    return articleDay(b) - articleDay(a) ||
+        validTime(b?.createdAt) - validTime(a?.createdAt) ||
+        (Number(b?.id) || 0) - (Number(a?.id) || 0) ||
+        String(b?.id ?? "").localeCompare(String(a?.id ?? ""));
+}
+
+// Date de collecte au format JJ/MM/AAAA (vide si inconnue).
+function collectDateLabel(a) {
+    const time = validTime(a?.collectDate) || validTime(a?.createdAt);
+    return time
+        ? new Date(time).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" })
+        : "";
+}
+
+function collectedText(a) {
+    const label = collectDateLabel(a);
+    return label ? `Collecté le ${label}` : "";
+}
+
 function getLatestFeaturedArticles() {
-    return [...articles]
-        .sort((a, b) => {
-            const dateA = new Date(a.rawDate || a.collectDate || 0).getTime() || 0;
-            const dateB = new Date(b.rawDate || b.collectDate || 0).getTime() || 0;
-            return dateB - dateA;
-        })
-        .slice(0, 3);
+    return [...articles].sort(compareByCollectDesc).slice(0, 3);
 }
 
 function showFeaturedSlide(index) {
@@ -266,7 +301,7 @@ function showFeaturedSlide(index) {
     const image = document.getElementById("featuredImage");
 
     if (category) category.textContent = article.category || "Actualité";
-    if (date) date.textContent = article.date || "";
+    if (date) date.textContent = [article.date, collectedText(article)].filter(Boolean).join(" · ");
     if (title) title.textContent = article.title;
     if (summary) summary.textContent = article.summary || "Résumé non renseigné.";
 
@@ -300,7 +335,7 @@ function scoreTag(a){const score=priorityScore(a);return score===null?"":`<span 
 function pageHeader(kicker,title,subtitle){return `<div class="eyebrow">${kicker}</div><h1 class="page-title">${title}</h1><p class="page-subtitle">${subtitle}</p><div class="title-underline"></div>`}
 // Article collecté depuis moins de 48 heures ?
 function isNewArticle(a) {
-    const time = new Date(a.collectDate || a.createdAt || 0).getTime();
+    const time = validTime(a.collectDate) || validTime(a.createdAt);
     return time > 0 && Date.now() - time < 48 * 60 * 60 * 1000;
 }
 function articleCard(a) {
@@ -312,6 +347,7 @@ function articleCard(a) {
             <div class="article-meta">
                 <span class="tag tag-blue">${escapeHtml(a.category || "Catégorie non renseignée")}</span>
                 <span>${escapeHtml(a.date || "Date non renseignée")}</span>
+                ${collectedText(a) ? `<span>${escapeHtml(collectedText(a))}</span>` : ""}
                 ${isNewArticle(a) ? '<span class="tag tag-new">NOUVEAU</span>' : ''}
                 ${a.priority ? '<span class="tag tag-green">PRIORITAIRE</span>' : ''}
             </div>
@@ -369,7 +405,7 @@ function home(){
                 </span>
 
                 <span id="featuredDate">
-                    ${escapeHtml(featuredArticles[0]?.date || "")}
+                    ${escapeHtml([featuredArticles[0]?.date, collectedText(featuredArticles[0])].filter(Boolean).join(" · "))}
                 </span>
             </div>
 
@@ -442,10 +478,7 @@ function home(){
 <div class="section-heading"><div><span class="section-symbol">ϟ</span><h2>Actualités prioritaires</h2><div class="small-underline"></div></div><button class="text-link" data-go="Actualités prioritaires">Voir toutes les actualités →</button></div><section class="news-grid">
     ${articles
         .filter(a => a.priority)
-        .sort((a, b) =>
-            new Date(b.rawDate || b.collectDate || 0) -
-            new Date(a.rawDate || a.collectDate || 0)
-        )
+        .sort(compareByCollectDesc)
         .slice(0, 3)
         .map(a => `
             <article class="news-card">
@@ -456,7 +489,7 @@ function home(){
 
                     <h3>${escapeHtml(a.title)}</h3>
 
-                    <small>${escapeHtml(a.date || "")}</small>
+                    <small>${escapeHtml([a.date, collectedText(a)].filter(Boolean).join(" · "))}</small>
 
                     <button
                         class="priority-view-button"
@@ -475,11 +508,8 @@ function listing(priorityOnly = false) {
     ? articles.filter(a => a.priority)
     : [...articles];
 
-  // Afficher les articles les plus récemment collectés en premier
-  // Afficher les articles les plus récemment publiés en premier
-    const collectTime = a => new Date(a.collectDate || a.createdAt || 0).getTime() || 0;
-  if (listingSort === "collecte") list.sort((a, b) => collectTime(b) - collectTime(a));
-  else list.sort((a, b) => articleTime(b) - articleTime(a));
+  // Les articles les plus récemment collectés en premier
+  list.sort(compareByCollectDesc);
 
   const categories = [...new Set(
     articles.map(a => a.subcategory || a.category).filter(Boolean)
@@ -501,10 +531,6 @@ function listing(priorityOnly = false) {
     <div class="toolbar">
     <span class="page-subtitle">${status}</span>
     <div class="toolbar-filters">
-      <select class="filter-select" id="listingSort" aria-label="Trier les articles">
-        <option value="publication" ${listingSort === "publication" ? "selected" : ""}>Plus récemment publiés</option>
-        <option value="collecte" ${listingSort === "collecte" ? "selected" : ""}>Plus récemment collectés</option>
-      </select>
       <select class="filter-select" id="categoryFilter">
         <option value="">Toutes les sous-catégories</option>
         ${categories.map(c => `<option>${escapeHtml(c)}</option>`).join("")}
@@ -566,10 +592,6 @@ function articleMatchesType(article, typeName) {
 
 function typeArticles(typeName) {
     return articles.filter(a => articleMatchesType(a, typeName));
-}
-
-function articleTime(a) {
-    return new Date(a.rawDate || a.collectDate || 0).getTime() || 0;
 }
 
 function firstSentence(text, max = 220) {
@@ -665,7 +687,7 @@ function typeDetail(name) {
 
     const list = typeArticles(name);
     const countries = countBy(list, a => [a.country]);
-    const latest = [...list].sort((a, b) => articleTime(b) - articleTime(a))[0];
+    const latest = [...list].sort(compareByCollectDesc)[0];
     const categories = [...new Set(list.map(a => a.category).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, "fr"));
     const tab = typeState.tab;
@@ -730,7 +752,7 @@ function typeSynthesis(name, list) {
         return `<div class="empty-state">La synthèse sera disponible dès que des actualités seront classées dans ce type de veille.</div>`;
     }
 
-    const sorted = [...list].sort((a, b) => articleTime(b) - articleTime(a));
+    const sorted = [...list].sort(compareByCollectDesc);
     const keyPoints = sorted.filter(a => a.analysis || a.summary).slice(0, 5);
     const opportunities = sorted.filter(a => String(a.opportunities || "").trim()).slice(0, 3);
     const threats = sorted.filter(a => String(a.threats || "").trim()).slice(0, 3);
@@ -816,9 +838,9 @@ function renderTypeArticleList() {
         (!q || normalizeText(`${a.title} ${a.summary} ${a.source} ${a.country} ${a.competitor}`).includes(q))
     );
 
-    if (typeState.sort === "ancien") list.sort((a, b) => articleTime(a) - articleTime(b));
-    else if (typeState.sort === "score") list.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0) || articleTime(b) - articleTime(a));
-    else list.sort((a, b) => articleTime(b) - articleTime(a));
+    if (typeState.sort === "ancien") list.sort((a, b) => compareByCollectDesc(b, a));
+    else if (typeState.sort === "score") list.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0) || compareByCollectDesc(a, b));
+    else list.sort(compareByCollectDesc);
 
     const counter = document.getElementById("typeResultCount");
     if (counter) counter.textContent = `${list.length} actualité(s)`;
@@ -830,7 +852,7 @@ function renderTypeArticleList() {
 
 function buildTypeSynthesisPrompt(name, list) {
     const items = [...list]
-        .sort((a, b) => articleTime(b) - articleTime(a))
+        .sort(compareByCollectDesc)
         .slice(0, 20)
         .map((a, i) =>
             `${i + 1}. ${a.title} (${a.date || "date inconnue"}${a.country ? ", " + a.country : ""}) : ${firstSentence(a.analysis || a.summary, 300)}`
@@ -1836,8 +1858,9 @@ const monthlyData = Array.from({ length: 6 }, (_, i) => {
     const date = new Date(today.getFullYear(), today.getMonth() - 5 + i, 1);
 
     const count = articles.filter(a => {
-        const articleDate = new Date(a.collectDate || a.rawDate);
-        return !isNaN(articleDate.getTime()) &&
+        const time = articleTime(a);
+        const articleDate = new Date(time);
+        return time > 0 &&
             articleDate.getMonth() === date.getMonth() &&
             articleDate.getFullYear() === date.getFullYear();
     }).length;
@@ -2119,14 +2142,6 @@ if (page === "Accueil") {
  document.querySelectorAll("[data-open-article]").forEach(b=>b.addEventListener("click",()=>{const a=articles.find(x=>x.id===b.dataset.openArticle);if(a)openArticle(a.id)}));
  const search=document.getElementById("homeSearch");if(search)search.addEventListener("input",()=>{const q=search.value.toLowerCase();document.querySelectorAll(".news-card").forEach(c=>c.hidden=!c.innerText.toLowerCase().includes(q))});
  const filter=document.getElementById("categoryFilter");if(filter)filter.addEventListener("change",()=>{document.querySelectorAll(".article-row").forEach(row=>row.hidden=!!filter.value&&!row.innerText.includes(filter.value))});
-  const sortSelect = document.getElementById("listingSort");
- if (sortSelect) sortSelect.addEventListener("change", () => {
-     listingSort = sortSelect.value;
-     const category = document.getElementById("categoryFilter")?.value || "";
-     render(window.currentPage);
-     const f = document.getElementById("categoryFilter");
-     if (f && category) { f.value = category; f.dispatchEvent(new Event("change")); }
- });
  document.querySelectorAll(".prompt-chip").forEach(b=>b.addEventListener("click",()=>{document.getElementById("chatInput").value=b.textContent}));
  const form=document.getElementById("chatForm");if(form)form.addEventListener("submit",e=>{e.preventDefault();const input=document.getElementById("chatInput");if(!input.value.trim())return;document.getElementById("chatMessages").innerHTML+=`<div class="bubble user-bubble" style="margin:14px 0 0 auto;background:#fff8e8;border-color:#f1dfb5">${escapeHtml(input.value)}</div><p class="chat-hint">Cette démonstration n'est pas encore reliée à l'agent IA. Son intégration sera faite dans une prochaine étape.</p>`;input.value=""});
  

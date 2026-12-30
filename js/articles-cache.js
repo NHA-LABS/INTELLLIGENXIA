@@ -3,8 +3,9 @@
 //
 // - Visite suivante : les articles en cache sont renvoyés immédiatement,
 //   puis seules les modifications sont demandées à SharePoint.
-// - Première visite : les 100 articles les plus récents d'abord (si la colonne
-//   Date_Publication est indexée), puis la liste complète en arrière-plan.
+// - Première visite : les 100 articles les plus récemment collectés d'abord
+//   (tri SharePoint sur Date_Collecte), puis la liste complète en arrière-plan.
+//   Si ce tri est refusé, la liste complète est chargée directement.
 
 const FIELDS = [
   'Title', 'R_x00e9_sum_x00e9_', 'Nom_Source', 'Date_Publication', 'Date_Collecte',
@@ -168,12 +169,18 @@ export function createArticlesLoader({
       return [...items.values()];
     }
 
+    // Aperçu : les 100 derniers articles COLLECTÉS, triés par SharePoint.
+    // La liste complète (toutes les pages) est ensuite lue en arrière-plan.
+    // Repli : si SharePoint refuse ce tri (liste au-delà de 5 000 éléments
+    // sans index sur Date_Collecte), chargement complet puis tri dans le
+    // navigateur (compareByCollectDesc dans app.js).
     if (!preview) {
       try {
-        const page = await get(`${base}?${expand}&$orderby=fields/Date_Publication desc&$top=100`);
+        const page = await get(`${base}?${expand}&$orderby=fields/Date_Collecte desc&$top=100`);
         if (page.value?.length) preview = page.value;
       } catch (error) {
-        console.warn('Aperçu indisponible : la colonne Date_Publication est-elle indexée ?', error);
+        if (error.status === 401 || error.status === 403) throw error;
+        console.warn('Tri SharePoint par Date_Collecte refusé : chargement complet de la liste.', error);
       }
     }
     if (preview) {

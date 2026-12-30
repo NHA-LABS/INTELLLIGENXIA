@@ -248,15 +248,18 @@ const loadAllArticles = createArticlesLoader({
     onUpdate: () => window.loadArticlesFromSharePoint?.(true)
 });
 
-// Le site n'affiche que les articles publiés dans les derniers mois.
-// Sans date de publication, la date d'ajout dans SharePoint est utilisée.
+// Le site n'affiche que les articles collectés dans les derniers mois.
+// Priorité : Date_Collecte, puis date d'ajout SharePoint, puis Date_Publication.
 const ARTICLES_MAX_AGE_MONTHS = 3;
 
 function isRecentArticle(item) {
     const limit = new Date();
     limit.setHours(0, 0, 0, 0);
     limit.setMonth(limit.getMonth() - ARTICLES_MAX_AGE_MONTHS);
-    return new Date(item.fields?.Date_Publication || item.createdDateTime) >= limit;
+    const time = [item.fields?.Date_Collecte, item.createdDateTime, item.fields?.Date_Publication]
+        .map(value => (value ? new Date(value).getTime() : NaN))
+        .find(Number.isFinite);
+    return time >= limit.getTime();
 }
 
 window.fetchSharePointArticles = async () =>
