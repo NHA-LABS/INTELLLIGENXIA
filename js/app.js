@@ -8,6 +8,7 @@ let articlesLoadError = "";
 let featuredArticles = [];
 let featuredIndex = 0;
 let featuredCarouselTimer = null;
+let listingSort = "collecte"; // tri des pages Actualités et Actualités prioritaires
 /* =====================================================================
    VOTES DE PERTINENCE — à coller dans js/app.js
    EMPLACEMENT : en haut du fichier, JUSTE APRÈS la ligne
@@ -250,8 +251,17 @@ function validTime(value) {
     return Number.isFinite(time) ? time : 0;
 }
 
+// Date de collecte : Date_Collecte, sinon date d'ajout SharePoint.
+// Jamais la date de publication. Sert au tri « collecte », au badge NOUVEAU
+// et à l'affichage « Collecté le … ».
+function collectTime(a) {
+    return validTime(a?.collectDate) || validTime(a?.createdAt);
+}
+
+// Clé de tri « collecte » : la date de publication ne sert qu'à ordonner
+// les rares articles sans aucune date de collecte (jamais affichée à sa place).
 function articleTime(a) {
-    return validTime(a?.collectDate) || validTime(a?.createdAt) || validTime(a?.rawDate);
+    return collectTime(a) || validTime(a?.rawDate);
 }
 
 // Date_Collecte ne contient que le jour : on compare au jour près.
@@ -269,17 +279,26 @@ function compareByCollectDesc(a, b) {
         String(b?.id ?? "").localeCompare(String(a?.id ?? ""));
 }
 
-// Date de collecte au format JJ/MM/AAAA (vide si inconnue).
-function collectDateLabel(a) {
-    const time = validTime(a?.collectDate) || validTime(a?.createdAt);
-    return time
-        ? new Date(time).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" })
-        : "";
+// Tri « Plus récemment publiés » (inchangé : Date_Publication, sinon Date_Collecte).
+function publicationTime(a) {
+    return new Date(a?.rawDate || a?.collectDate || 0).getTime() || 0;
 }
 
+function compareByPublicationDesc(a, b) {
+    return publicationTime(b) - publicationTime(a);
+}
+
+// Affichage unique de la date de collecte : « Collecté le 30 déc. 2026 ».
+const COLLECT_DATE_FORMAT = new Intl.DateTimeFormat("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Africa/Abidjan"
+});
+
 function collectedText(a) {
-    const label = collectDateLabel(a);
-    return label ? `Collecté le ${label}` : "";
+    const time = collectTime(a);
+    return time ? `Collecté le ${COLLECT_DATE_FORMAT.format(time)}` : "Date de collecte indisponible";
 }
 
 function getLatestFeaturedArticles() {
@@ -301,7 +320,7 @@ function showFeaturedSlide(index) {
     const image = document.getElementById("featuredImage");
 
     if (category) category.textContent = article.category || "Actualité";
-    if (date) date.textContent = [article.date, collectedText(article)].filter(Boolean).join(" · ");
+    if (date) date.textContent = collectedText(article);
     if (title) title.textContent = article.title;
     if (summary) summary.textContent = article.summary || "Résumé non renseigné.";
 
@@ -335,7 +354,7 @@ function scoreTag(a){const score=priorityScore(a);return score===null?"":`<span 
 function pageHeader(kicker,title,subtitle){return `<div class="eyebrow">${kicker}</div><h1 class="page-title">${title}</h1><p class="page-subtitle">${subtitle}</p><div class="title-underline"></div>`}
 // Article collecté depuis moins de 48 heures ?
 function isNewArticle(a) {
-    const time = validTime(a.collectDate) || validTime(a.createdAt);
+    const time = collectTime(a);
     return time > 0 && Date.now() - time < 48 * 60 * 60 * 1000;
 }
 function articleCard(a) {
@@ -346,8 +365,7 @@ function articleCard(a) {
         <div>
             <div class="article-meta">
                 <span class="tag tag-blue">${escapeHtml(a.category || "Catégorie non renseignée")}</span>
-                <span>${escapeHtml(a.date || "Date non renseignée")}</span>
-                ${collectedText(a) ? `<span>${escapeHtml(collectedText(a))}</span>` : ""}
+                <span>${escapeHtml(collectedText(a))}</span>
                 ${isNewArticle(a) ? '<span class="tag tag-new">NOUVEAU</span>' : ''}
                 ${a.priority ? '<span class="tag tag-green">PRIORITAIRE</span>' : ''}
             </div>
@@ -405,7 +423,7 @@ function home(){
                 </span>
 
                 <span id="featuredDate">
-                    ${escapeHtml([featuredArticles[0]?.date, collectedText(featuredArticles[0])].filter(Boolean).join(" · "))}
+                    ${featuredArticles[0] ? escapeHtml(collectedText(featuredArticles[0])) : ""}
                 </span>
             </div>
 
@@ -489,7 +507,7 @@ function home(){
 
                     <h3>${escapeHtml(a.title)}</h3>
 
-                    <small>${escapeHtml([a.date, collectedText(a)].filter(Boolean).join(" · "))}</small>
+                    <small>${escapeHtml(collectedText(a))}</small>
 
                     <button
                         class="priority-view-button"
@@ -508,8 +526,7 @@ function listing(priorityOnly = false) {
     ? articles.filter(a => a.priority)
     : [...articles];
 
-  // Les articles les plus récemment collectés en premier
-  list.sort(compareByCollectDesc);
+  list.sort(listingSort === "publication" ? compareByPublicationDesc : compareByCollectDesc);
 
   const categories = [...new Set(
     articles.map(a => a.subcategory || a.category).filter(Boolean)
@@ -531,6 +548,10 @@ function listing(priorityOnly = false) {
     <div class="toolbar">
     <span class="page-subtitle">${status}</span>
     <div class="toolbar-filters">
+      <select class="filter-select" id="listingSort" aria-label="Trier les articles">
+        <option value="collecte" ${listingSort !== "publication" ? "selected" : ""}>Plus récemment collectés</option>
+        <option value="publication" ${listingSort === "publication" ? "selected" : ""}>Plus récemment publiés</option>
+      </select>
       <select class="filter-select" id="categoryFilter">
         <option value="">Toutes les sous-catégories</option>
         ${categories.map(c => `<option>${escapeHtml(c)}</option>`).join("")}
@@ -1302,7 +1323,7 @@ function competitorDetail(name, filters = {}) {
     normalizeActorKey(getCanonicalActor(competitorName))
 );
 
-    let related = articles.filter(isRelated);
+    let related = articles.filter(isRelated).sort(compareByCollectDesc);
 
     if (filters.category) {
         related = related.filter(a => a.category === filters.category);
@@ -1928,7 +1949,7 @@ const blocks = [
   ["Recommandations pour la filiale", a.recommendation]
 ];
 
- return `<button class="back-link" id="backToNews">← Retour aux actualités</button><div class="detail-top">${pageHeader("FICHE D’ANALYSE STRATÉGIQUE", "Analyse de l’article", "Informations et analyse enregistrées dans SharePoint.")}</div><section class="detail-article panel"><div class="article-meta"><span class="tag tag-blue">${escapeHtml(a.category||"Catégorie non renseignée")}</span>${a.subcategory?`<span class="tag tag-blue">${escapeHtml(a.subcategory)}</span>`:""}<span>${escapeHtml(a.date||"Date non renseignée")}</span>${a.priority?'<span class="tag tag-green">PRIORITAIRE</span>':''}</div><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.summary||"Résumé non renseigné.")}</p><div class="detail-meta-grid"><div><small>SOURCE</small><strong>${escapeHtml(a.source||"Non renseignée")}</strong></div><div><small>PAYS CONCERNÉ</small><strong>${escapeHtml(a.country||"Non renseigné")}</strong></div><div><small>CONCURRENT / ACTEUR</small><strong>${escapeHtml(a.competitor||"Non renseigné")}</strong></div><div><small>SCORE D’IMPORTANCE</small><strong>${escapeHtml(a.score||"Non renseigné")}</strong></div>${a.url?`<div><small>ARTICLE ORIGINAL</small><strong><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener">Consulter la source ↗</a></strong></div>`:""}</div></section><div class="analysis-heading"><div><span class="section-symbol">✧</span><h2>Analyse INTELLIGENXIA</h2><p>Contenu enregistré dans la liste SharePoint</p></div></div><section class="analysis-grid">${blocks.map((x,i)=>`<article class="analysis-card"><div class="analysis-card-head"><span class="analysis-number">0${i+1}</span><h3>${x[0]}</h3></div><p>${formatAnalysisText(x[1])}</p></article>`).join("")}</section><div class="detail-actions"><button class="outline-button" id="backToNewsBottom">← Retour à la liste</button><button class="primary-button" id="printAnalysis">Imprimer l’analyse ↗</button></div>`;
+ return `<button class="back-link" id="backToNews">← Retour aux actualités</button><div class="detail-top">${pageHeader("FICHE D’ANALYSE STRATÉGIQUE", "Analyse de l’article", "Informations et analyse enregistrées dans SharePoint.")}</div><section class="detail-article panel"><div class="article-meta"><span class="tag tag-blue">${escapeHtml(a.category||"Catégorie non renseignée")}</span>${a.subcategory?`<span class="tag tag-blue">${escapeHtml(a.subcategory)}</span>`:""}<span>${escapeHtml(collectedText(a))}</span>${a.priority?'<span class="tag tag-green">PRIORITAIRE</span>':''}</div><h2>${escapeHtml(a.title)}</h2><p>${escapeHtml(a.summary||"Résumé non renseigné.")}</p><div class="detail-meta-grid"><div><small>SOURCE</small><strong>${escapeHtml(a.source||"Non renseignée")}</strong></div><div><small>PAYS CONCERNÉ</small><strong>${escapeHtml(a.country||"Non renseigné")}</strong></div><div><small>CONCURRENT / ACTEUR</small><strong>${escapeHtml(a.competitor||"Non renseigné")}</strong></div><div><small>SCORE D’IMPORTANCE</small><strong>${escapeHtml(a.score||"Non renseigné")}</strong></div>${a.url?`<div><small>ARTICLE ORIGINAL</small><strong><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener">Consulter la source ↗</a></strong></div>`:""}</div></section><div class="analysis-heading"><div><span class="section-symbol">✧</span><h2>Analyse INTELLIGENXIA</h2><p>Contenu enregistré dans la liste SharePoint</p></div></div><section class="analysis-grid">${blocks.map((x,i)=>`<article class="analysis-card"><div class="analysis-card-head"><span class="analysis-number">0${i+1}</span><h3>${x[0]}</h3></div><p>${formatAnalysisText(x[1])}</p></article>`).join("")}</section><div class="detail-actions"><button class="outline-button" id="backToNewsBottom">← Retour à la liste</button><button class="primary-button" id="printAnalysis">Imprimer l’analyse ↗</button></div>`;
  
 function formatAnalysisText(value) {
   const text = escapeHtml(value || "Non renseigné dans la fiche SharePoint.");
@@ -2142,6 +2163,17 @@ if (page === "Accueil") {
  document.querySelectorAll("[data-open-article]").forEach(b=>b.addEventListener("click",()=>{const a=articles.find(x=>x.id===b.dataset.openArticle);if(a)openArticle(a.id)}));
  const search=document.getElementById("homeSearch");if(search)search.addEventListener("input",()=>{const q=search.value.toLowerCase();document.querySelectorAll(".news-card").forEach(c=>c.hidden=!c.innerText.toLowerCase().includes(q))});
  const filter=document.getElementById("categoryFilter");if(filter)filter.addEventListener("change",()=>{document.querySelectorAll(".article-row").forEach(row=>row.hidden=!!filter.value&&!row.innerText.includes(filter.value))});
+ const sortSelect = document.getElementById("listingSort");
+ if (sortSelect) {
+     sortSelect.value = listingSort; // le menu affiche toujours le tri appliqué
+     sortSelect.addEventListener("change", () => {
+         listingSort = sortSelect.value;
+         const category = document.getElementById("categoryFilter")?.value || "";
+         render(window.currentPage);
+         const f = document.getElementById("categoryFilter");
+         if (f && category) { f.value = category; f.dispatchEvent(new Event("change")); }
+     });
+ }
  document.querySelectorAll(".prompt-chip").forEach(b=>b.addEventListener("click",()=>{document.getElementById("chatInput").value=b.textContent}));
  const form=document.getElementById("chatForm");if(form)form.addEventListener("submit",e=>{e.preventDefault();const input=document.getElementById("chatInput");if(!input.value.trim())return;document.getElementById("chatMessages").innerHTML+=`<div class="bubble user-bubble" style="margin:14px 0 0 auto;background:#fff8e8;border-color:#f1dfb5">${escapeHtml(input.value)}</div><p class="chat-hint">Cette démonstration n'est pas encore reliée à l'agent IA. Son intégration sera faite dans une prochaine étape.</p>`;input.value=""});
  
@@ -2221,8 +2253,33 @@ setInterval(() => {
 }, 300000);
 // Actualisation automatique des articles SharePoint toutes les 5 minutes
 
+/* ---------- Liens directs : /#actualites, /#actualites-prioritaires ----------
+   Ouvrent la page demandée, triée par date de collecte. Seules ces valeurs
+   exactes sont reconnues : un fragment d'authentification (#code=…, #state=…,
+   #error=…) est ignoré et l'URL n'est jamais modifiée ici. Après la connexion
+   Microsoft, MSAL revient sur l'adresse d'origine, fragment compris. */
+const HASH_ROUTES = {
+    "actualites": "Actualités",
+    "actualites-prioritaires": "Actualités prioritaires"
+};
+
+function pageFromHash() {
+    const hash = String(window.location?.hash || "").replace(/^#\/?/, "").toLowerCase();
+    return Object.hasOwn(HASH_ROUTES, hash) ? HASH_ROUTES[hash] : null;
+}
+
+function openPageFromHash() {
+    const page = pageFromHash();
+    if (!page) return false;
+    listingSort = "collecte";
+    render(page);
+    return true;
+}
+
+window.addEventListener?.("hashchange", openPageFromHash);
+
 // Affichage initial du portail
-render("Accueil");
+if (!openPageFromHash()) render("Accueil");
 
 /* =====================================================================
    AFFICHAGE DES VISITES — js/app.js (tout en bas du fichier)

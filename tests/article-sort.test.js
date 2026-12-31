@@ -14,7 +14,7 @@ function loadSortHelpers() {
     return context;
 }
 
-const { compareByCollectDesc, collectedText, articleTime } = loadSortHelpers();
+const { compareByCollectDesc, compareByPublicationDesc, collectedText, articleTime } = loadSortHelpers();
 const order = list => [...list].sort(compareByCollectDesc).map(a => a.id);
 
 test('un article publié le 27 mais collecté le 30 passe en tête', () => {
@@ -71,7 +71,26 @@ test('Date_Collecte comparée au jour près, même si une heure est présente', 
     assert.deepEqual(order(list), ['2', '1']);
 });
 
-test('libellé « Collecté le JJ/MM/AAAA »', () => {
-    assert.equal(collectedText({ collectDate: '2026-12-30T10:00:00Z' }), 'Collecté le 30/12/2026');
-    assert.equal(collectedText({ collectDate: '', createdAt: '' }), '');
+test('libellé « Collecté le 30 déc. 2026 » (fuseau Africa/Abidjan)', () => {
+    assert.equal(collectedText({ collectDate: '2026-12-30T10:00:00Z' }), 'Collecté le 30 déc. 2026');
+    assert.equal(collectedText({ collectDate: '2026-12-30T23:30:00Z' }), 'Collecté le 30 déc. 2026');
+    assert.equal(collectedText({ collectDate: '2027-01-01' }), 'Collecté le 1 janv. 2027');
+    // Sans Date_Collecte : date d'ajout SharePoint (même date que le tri)
+    assert.equal(collectedText({ createdAt: '2026-12-29T08:00:00Z' }), 'Collecté le 29 déc. 2026');
+});
+
+test('date de collecte absente ou invalide : jamais la date de publication', () => {
+    const missing = 'Date de collecte indisponible';
+    assert.equal(collectedText({ collectDate: '', createdAt: '', rawDate: '2026-12-27' }), missing);
+    assert.equal(collectedText({ collectDate: 'invalide', rawDate: '2026-12-27' }), missing);
+    assert.equal(collectedText(undefined), missing);
+});
+
+test('tri « Plus récemment publiés » : Date_Publication, sinon Date_Collecte', () => {
+    const list = [
+        { id: '1', rawDate: '2026-12-27', collectDate: '2026-12-30' },
+        { id: '2', rawDate: '2026-12-29', collectDate: '2026-12-29' },
+        { id: '3', collectDate: '2026-12-28' },
+    ];
+    assert.deepEqual([...list].sort(compareByPublicationDesc).map(a => a.id), ['2', '3', '1']);
 });

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-function start() {
+function start(window = {}) {
     const elements = Object.fromEntries(['pageContent', 'toast', 'sidebar', 'mobileMenu'].map(id => [id, {
         innerHTML: '', addEventListener() {}, classList: { remove() {}, toggle() {} }
     }]));
     const intervals = [];
     const context = vm.createContext({
         CONFIG: { copilot: { chatUrl: 'https://example.org' } },
-        window: {}, Intl, Date, console,
+        window, Intl, Date, console,
         document: { visibilityState: 'visible', getElementById: id => elements[id] || null, querySelectorAll: () => [] },
         setInterval: callback => { intervals.push(callback); return intervals.length; },
         clearInterval() {}
@@ -39,4 +39,18 @@ test('lactualisation ne lit pas SharePoint avant une session Microsoft', async (
     context.window.getCurrentUser = () => ({ tenantId: 'nsia' });
     await context.window.loadArticlesFromSharePoint(true);
     assert.equal(calls, 1);
+});
+
+test('lien direct #actualites : page Actualités triée par collecte', () => {
+    const { context, elements } = start({ location: { hash: '#actualites' } });
+    assert.equal(context.window.currentPage, 'Actualités');
+    assert.match(elements.pageContent.innerHTML, /<option value="collecte" selected>/);
+    assert.doesNotMatch(elements.pageContent.innerHTML, /<option value="publication" selected>/);
+});
+
+test('un fragment d’authentification ne change pas de page', () => {
+    for (const hash of ['#code=abc&state=xyz', '#error=access_denied', '#state=actualites']) {
+        const { context } = start({ location: { hash } });
+        assert.equal(context.window.currentPage, 'Accueil');
+    }
 });
